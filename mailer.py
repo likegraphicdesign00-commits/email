@@ -1,3 +1,4 @@
+import os
 import re
 import smtplib
 import ssl
@@ -5,6 +6,11 @@ from dataclasses import dataclass
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from email.utils import formataddr, formatdate, make_msgid
+
+try:
+    import certifi
+except ImportError:
+    certifi = None
 
 
 @dataclass
@@ -18,6 +24,17 @@ class SmtpConfig:
     reply_to: str = "videoremixpool@gmail.com"
 
 
+def _get_ssl_context() -> ssl.SSLContext:
+    if certifi is not None:
+        cafile = certifi.where()
+        if os.path.exists(cafile):
+            return ssl.create_default_context(cafile=cafile)
+    mac_ca = "/etc/ssl/cert.pem"
+    if os.path.exists(mac_ca):
+        return ssl.create_default_context(cafile=mac_ca)
+    return ssl.create_default_context()
+
+
 def _html_to_plain(html: str) -> str:
     text = re.sub(r"<br\s*/?>", "\n", html, flags=re.IGNORECASE)
     text = re.sub(r"</p\s*>", "\n\n", text, flags=re.IGNORECASE)
@@ -27,7 +44,7 @@ def _html_to_plain(html: str) -> str:
 
 
 def test_smtp_connection(cfg: SmtpConfig) -> None:
-    context = ssl.create_default_context()
+    context = _get_ssl_context()
     if cfg.use_ssl or cfg.port == 465:
         with smtplib.SMTP_SSL(cfg.host, cfg.port, context=context, timeout=20) as server:
             server.login(cfg.username, cfg.password)
@@ -75,7 +92,7 @@ def send_single_email(
         unsub_target = cfg.reply_to.strip() or cfg.username
         msg["List-Unsubscribe"] = f"<mailto:{unsub_target}?subject=BAJA>"
 
-    context = ssl.create_default_context()
+    context = _get_ssl_context()
     if cfg.use_ssl or cfg.port == 465:
         with smtplib.SMTP_SSL(cfg.host, cfg.port, context=context, timeout=25) as server:
             server.login(cfg.username, cfg.password)
